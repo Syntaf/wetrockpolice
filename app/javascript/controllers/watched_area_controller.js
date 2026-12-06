@@ -142,6 +142,9 @@ export default class extends Controller {
     // areas with alternate gauges get the hero switch button.
     'gauges': Array,
     'gaugeIndex': Number,
+    // RainGauge::STALE_AFTER: a gauge whose newest reading is older than this
+    // has probably stopped reporting.
+    'staleAfterHours': Number,
     'developmentMode': Boolean
   }
 
@@ -263,12 +266,12 @@ export default class extends Controller {
     this.lastRainDateTarget.innerHTML = '';
     this.showRecentRain(null);
 
-    // The model-rain note is inserted as "<br><small>"; take both out.
-    const note = this.element.querySelector('[data-role="model-rain-note"]');
-    if (note) {
+    // The model-rain and stale-gauge notes are inserted as "<br><small>";
+    // take both parts out.
+    this.element.querySelectorAll('[data-role="model-rain-note"], [data-role="stale-gauge-note"]').forEach(note => {
       if (note.previousElementSibling?.tagName === 'BR') note.previousElementSibling.remove();
       note.remove();
-    }
+    });
     const excerpt = this.element.querySelector('[data-role="excerpt"]');
     if (excerpt && !this.serverManualWarn) excerpt.classList.remove('manual-warn');
 
@@ -316,6 +319,7 @@ export default class extends Controller {
     if (isStale()) return;
 
     this.renderRainInformation(intervals, modelRain);
+    this.warnIfGaugeStopped(intervals);
     this.renderRainGraph(intervals);
   }
 
@@ -529,6 +533,41 @@ export default class extends Controller {
     const hours = Math.floor(elapsedHours);
     if (hours < 1) return 'less than an hour ago';
     return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+  }
+
+  // A gauge that stops reporting still serves its last readings, so the tiles
+  // keep counting up as if the weather were dry: Black Velvet went silent on
+  // 2026-11-27 and the page showed two "dry" weeks. When the newest reading
+  // is too old, keep the count (rain since is unknown, so it's an upper
+  // bound on dryness) but colour it as a warning and say why.
+  warnIfGaugeStopped(intervals) {
+    // The development fixture is years old; it would always trip this.
+    if (this.developmentModeValue || !this.staleAfterHoursValue) return;
+
+    const lastReading = intervals.findLast(interval => interval.precip != null);
+    const lastReadingAt = lastReading ? new Date(lastReading.last_report) : null;
+    const hoursSince = lastReadingAt ? (new Date() - lastReadingAt) / (1000 * 60 * 60) : Infinity;
+    if (hoursSince <= this.staleAfterHoursValue) return;
+
+    this.daysTileTarget.classList.add('manual-warn');
+    this.hoursTileTarget.classList.add('manual-warn');
+
+    const excerpt = this.element.querySelector('[data-role="excerpt"]');
+    if (!excerpt) return;
+
+    excerpt.classList.add('manual-warn');
+
+    // Built with textContent: the gauge name comes from the database.
+    const name = this.gaugesValue[this.gaugeIndexValue]?.name ?? 'rain';
+    const note = document.createElement('small');
+    note.dataset.role = 'stale-gauge-note';
+    note.textContent = lastReadingAt
+      ? `The ${name} gauge hasn't reported since ` +
+        `${this.getMonth(lastReadingAt.getMonth())} ${this.getOrdinalSuffix(lastReadingAt.getDate())} ` +
+        '— it may be down, so rain since then won\'t show here.'
+      : `The ${name} gauge isn't sending readings — it may be down.`;
+
+    excerpt.append(document.createElement('br'), note);
   }
 
   findLastRainInterval(intervals) {

@@ -49,6 +49,9 @@ class WatchedAreaGaugeSwitchTest < ApplicationSystemTestCase
     assert_selector '[data-watched-area-target="daysTile"]', text: /\A0\z/, wait: WAIT
     assert_no_selector '[data-watched-area-target="loading"]', wait: WAIT
     assert_selector 'canvas#timeSeries'
+    # Red Rock's 2024 fixture is long stale; its warning must not carry over.
+    assert_no_selector '[data-role="stale-gauge-note"]'
+    assert_no_selector '[data-watched-area-target="daysTile"].manual-warn'
     assert_equal 'gauge=black-velvet', URI(current_url).query
 
     # ...and back again
@@ -87,6 +90,22 @@ class WatchedAreaGaugeSwitchTest < ApplicationSystemTestCase
     assert_selector '[data-watched-area-target="daysTile"]', text: /\A\d{2,}\z/, wait: WAIT
   end
 
+  # Black Velvet went silent on 2026-11-27 and the page kept counting days
+  # since rain as if it were just dry.
+  test 'a gauge that has stopped reporting is flagged instead of passing for dry weather' do
+    stub_black_velvet(rained_hours_ago: 40, stopped_hours_ago: 20)
+
+    visit '/redrock?gauge=black-velvet'
+
+    # The count is still shown (rain since is unknown, so it's an upper bound), in warning colours...
+    assert_selector '[data-watched-area-target="daysTile"].manual-warn', text: /\A1\z/, wait: WAIT
+    assert_selector '[data-watched-area-target="hoursTile"].manual-warn'
+    # ...with a note saying when the gauge last reported.
+    note = find('[data-role="stale-gauge-note"]')
+    assert_match(/\AThe Black Velvet gauge hasn't reported since \w+ \d+(st|nd|rd|th)/, note.text)
+    assert_match(/may be down/, note.text)
+  end
+
   test 'areas without alternate gauges keep a plain title' do
     stub_request(:get, 'https://api.synopticdata.com/v2/stations/timeseries')
       .with(query: hash_including('stid' => 'AV151'))
@@ -101,7 +120,8 @@ class WatchedAreaGaugeSwitchTest < ApplicationSystemTestCase
 
   private
 
-  def stub_black_velvet(rained_hours_ago:)
+  # stopped_hours_ago: the gauge's newest reading (0 = reporting normally)
+  def stub_black_velvet(rained_hours_ago:, stopped_hours_ago: 0)
     stub_request(:post, "#{CAMPBELL_HOST}/api/v1/tokens")
       .to_return(status: 200, body: { access_token: 'system-bearer', expires_in: 3600 }.to_json)
     stub_request(:get, "#{CAMPBELL_HOST}/api/v1/organizations/#{CAMPBELL_ORG}/datastreams")
@@ -111,7 +131,7 @@ class WatchedAreaGaugeSwitchTest < ApplicationSystemTestCase
 
     now = (Time.current.to_f * 1000).to_i
     half_hour = 1_800_000
-    points = (0...(48 * 3)).map do |i|
+    points = ((stopped_hours_ago * 2)...(48 * 3)).map do |i|
       { ts: now - (i * half_hour), value: i == rained_hours_ago * 2 ? 0.12 : 0.0 }
     end
     stub_request(:get, "#{CAMPBELL_HOST}/api/v1/organizations/#{CAMPBELL_ORG}/datastreams/ds-1/datapoints")

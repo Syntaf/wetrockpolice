@@ -7,6 +7,7 @@
   data-watched-area-station-value="<%= gauge[:station] %>"
   data-watched-area-gauges-value="<%= gauges.to_json %>"
   data-watched-area-gauge-index-value="<%= gauge_index %>"
+  data-watched-area-stale-after-hours-value="<%= RainGauge::STALE_AFTER.in_hours.to_i %>"
   data-watched-area-development-mode-value="<%= development_mode? %>"
 <% end %>
 

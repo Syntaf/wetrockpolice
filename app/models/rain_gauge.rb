@@ -13,6 +13,17 @@ class RainGauge < ApplicationRecord
   # Campbell datalogger table/field names (Rain_30min, Rain_in_Tot)
   CAMPBELL_NAME_FORMAT = /\A[A-Za-z0-9_()]{1,64}\z/.freeze
 
+  # A gauge whose newest reading is older than this has probably stopped
+  # reporting: its "time since rain" keeps growing whether or not it rains,
+  # so the page and the partner API flag it. Applies to every gauge,
+  # including an area's primary Synoptic station.
+  #
+  # Calibrated on 2026-12 data: Synoptic stations report every hour without
+  # gaps; Black Velvet's CampbellCloud uploads skip up to ~7 hours at a time
+  # (its running total still covers the rain), and when it actually died
+  # (2026-11-27) it simply never sent another reading.
+  STALE_AFTER = 12.hours
+
   belongs_to :watched_area
 
   validates :name, presence: true
