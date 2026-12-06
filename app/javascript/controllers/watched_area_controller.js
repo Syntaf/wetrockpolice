@@ -538,8 +538,8 @@ export default class extends Controller {
   // A gauge that stops reporting still serves its last readings, so the tiles
   // keep counting up as if the weather were dry: Black Velvet went silent on
   // 2026-11-27 and the page showed two "dry" weeks. When the newest reading
-  // is too old, keep the count (rain since is unknown, so it's an upper
-  // bound on dryness) but colour it as a warning and say why.
+  // is too old, the count can't be trusted (any rain since is missing), so
+  // the tiles show dashes and a note says when the gauge last reported.
   warnIfGaugeStopped(intervals) {
     // The development fixture is years old; it would always trip this.
     if (this.developmentModeValue || !this.staleAfterHoursValue) return;
@@ -549,8 +549,13 @@ export default class extends Controller {
     const hoursSince = lastReadingAt ? (new Date() - lastReadingAt) / (1000 * 60 * 60) : Infinity;
     if (hoursSince <= this.staleAfterHoursValue) return;
 
-    this.daysTileTarget.classList.add('manual-warn');
-    this.hoursTileTarget.classList.add('manual-warn');
+    [this.daysTileTarget, this.hoursTileTarget].forEach(tile => {
+      tile.textContent = '–';
+      tile.classList.add('manual-warn');
+    });
+    // renderRainInformation singularises these for a count of 1
+    this.daysLabelTarget.textContent = 'Days';
+    this.hoursLabelTarget.textContent = 'Hours';
 
     const excerpt = this.element.querySelector('[data-role="excerpt"]');
     if (!excerpt) return;
@@ -563,9 +568,8 @@ export default class extends Controller {
     note.dataset.role = 'stale-gauge-note';
     note.textContent = lastReadingAt
       ? `The ${name} gauge hasn't reported since ` +
-        `${this.getMonth(lastReadingAt.getMonth())} ${this.getOrdinalSuffix(lastReadingAt.getDate())} ` +
-        '— it may be down, so rain since then won\'t show here.'
-      : `The ${name} gauge isn't sending readings — it may be down.`;
+        `${this.getMonth(lastReadingAt.getMonth())} ${this.getOrdinalSuffix(lastReadingAt.getDate())}`
+      : `The ${name} gauge isn't reporting`;
 
     excerpt.append(document.createElement('br'), note);
   }

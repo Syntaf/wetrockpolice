@@ -44,6 +44,18 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     page.driver.browser.execute_cdp('Network.setBlockedURLs', urls: ['*open-meteo.com*'])
   end
 
+  # The Synoptic fixture (recorded July 2026), every timestamp moved forward
+  # so its newest reading is this hour: a gauge that's reporting right now.
+  # Unshifted, the page reads it as a gauge that stopped reporting.
+  def recent_synoptic_fixture
+    data = JSON.parse(file_fixture('synoptic_timeseries.json').read)
+    observations = data.dig('STATION', 0, 'OBSERVATIONS')
+    times = observations['date_time'].map { |time| Time.iso8601(time) }
+    shift = Time.current.utc.beginning_of_hour - times.last
+    observations['date_time'] = times.map { |time| (time + shift).utc.iso8601 }
+    JSON.generate(data)
+  end
+
   setup do
     manifest = Rails.public_path.join('assets/.manifest.json')
 
