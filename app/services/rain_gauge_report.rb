@@ -14,12 +14,14 @@ class RainGaugeReport
   end
 
   def as_json(*)
-    last_rain_at = @hourly.reverse_each.find { |hour| hour[:precip].to_f.positive? }&.dig(:end)
+    last_rain_at = latest_hour { |precip| precip.to_f.positive? }
+    last_reading_at = latest_hour { |precip| !precip.nil? }
 
     {
       id: @gauge.slug,
       name: @gauge.name,
-      status: 'ok',
+      status: stale?(last_reading_at) ? 'stale' : 'ok',
+      last_reading_at: last_reading_at&.iso8601,
       last_rain_at: last_rain_at&.iso8601,
       hours_since_rain: last_rain_at && ((@now - last_rain_at) / 1.hour).floor,
       totals: TOTAL_WINDOWS.transform_values { |window| total_since(@now - window) },
@@ -31,10 +33,21 @@ class RainGaugeReport
   # can tell "no data at the moment" from "this gauge doesn't exist".
   def self.unavailable(gauge)
     { id: gauge.slug, name: gauge.name, status: 'unavailable',
-      last_rain_at: nil, hours_since_rain: nil, totals: nil, hourly: [] }
+      last_reading_at: nil, last_rain_at: nil, hours_since_rain: nil, totals: nil, hourly: [] }
   end
 
   private
+
+  # The end of the newest hour whose precip matches, or nil.
+  def latest_hour
+    @hourly.reverse_each.find { |hour| yield hour[:precip] }&.dig(:end)
+  end
+
+  # A gauge that stopped reporting still serves its old data, and its
+  # hours_since_rain keeps growing as if the weather were dry.
+  def stale?(last_reading_at)
+    last_reading_at.nil? || last_reading_at < @now - RainGauge::STALE_AFTER
+  end
 
   # Hours with no reading stay nil (no data), which is different from 0.
   def parse(body)

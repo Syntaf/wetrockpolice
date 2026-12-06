@@ -33,7 +33,7 @@ class WatchedAreaWeatherProxyTest < ApplicationSystemTestCase
       .with(query: hash_including('stid' => 'RRKN2', 'token' => 'system-test-token'))
       .to_return(
         status: 200,
-        body: file_fixture('synoptic_timeseries.json').read,
+        body: recent_synoptic_fixture,
         headers: { 'Content-Type' => 'application/json' }
       )
   end

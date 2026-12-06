@@ -335,7 +335,12 @@ curl -H "Authorization: Bearer wrp_..." https://wetrockpolice.com/api/v1/areas/r
 `/api/v1/areas` lists the areas with shared gauges. `/api/v1/areas/:slug`
 returns each shared gauge with:
 
-- `status`: `ok`, or `unavailable` while the gauge's provider is failing
+- `status`: `ok`; `stale` when the gauge has sent no reading for 12 hours
+  (it has probably stopped reporting, so `hours_since_rain` keeps growing
+  whether or not it rains); or `unavailable` while the gauge's provider is
+  failing
+- `last_reading_at`: the most recent hour the gauge sent any reading (`null`
+  if none in the last 20 days)
 - `last_rain_at` / `hours_since_rain`: the most recent hour with rain (`null`
   if none in the last 20 days)
 - `totals`: inches in the last `24h`, `72h` and `7d`
