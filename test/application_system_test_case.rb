@@ -2,6 +2,24 @@
 
 require 'test_helper'
 
+# Capybara 3.40 resets Chrome between tests with
+# Storage.clearDataForOrigin(origin: '*'). Newer Chrome (158 locally, and
+# CI's runners since ~2026-12-02) rejects '*' as "not a valid URL", so every
+# system test errored in teardown and localStorage (the remembered rain
+# gauge) leaked from one test into the next. Clear the app server's own
+# origin instead, which is the only one the tests ever load.
+module ChromeStorageResetFix
+  private
+
+  def execute_cdp(cmd, params = {})
+    return super unless cmd == 'Storage.clearDataForOrigin' && params[:origin] == '*'
+
+    origin = Capybara.current_session.server&.base_url
+    super(cmd, params.merge(origin: origin)) if origin
+  end
+end
+Capybara::Selenium::Driver::ChromeDriver.prepend(ChromeStorageResetFix)
+
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # Headless: CI runners have no display, and a visible browser window is
   # noise locally too. selenium-manager (bundled with selenium-webdriver 4.x)
@@ -16,6 +34,16 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # (Found the hard way: a sabotaged bundle still passed.) public/assets is
   # gitignored, so CI's clean checkout never trips this; it is purely a local
   # footgun, and a loud failure beats a lying green.
+  # The watched-area page asks Open-Meteo (from the browser, so WebMock can't
+  # see it) for modeled rain, and uses it when it's newer than the gauge's.
+  # Left live, real weather decides the tiles: Red Rock's "long dry" fixture
+  # read "1 day" after the 2026-12-04 storm. Blocked, the page falls back to
+  # gauge data alone, exactly as it does when Open-Meteo is down.
+  setup do
+    page.driver.browser.execute_cdp('Network.enable')
+    page.driver.browser.execute_cdp('Network.setBlockedURLs', urls: ['*open-meteo.com*'])
+  end
+
   setup do
     manifest = Rails.public_path.join('assets/.manifest.json')
 
